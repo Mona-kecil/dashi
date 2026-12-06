@@ -1,3 +1,11 @@
+# Dashi
+
+Dashi is a fork of [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) by router-for-me with soonest-reset routing and tailnet-trusted management. Its control panel is the [dashi-panel](https://github.com/Mona-kecil/dashi-panel) fork. Agents setting up a hub should follow [llms.txt](llms.txt).
+
+The upstream README follows unchanged.
+
+---
+
 # CLI Proxy API
 
 English | [中文](README_CN.md) | [日本語](README_JA.md)

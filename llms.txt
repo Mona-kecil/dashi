@@ -1,6 +1,6 @@
-# CLIProxyAPI (soonest-reset fork)
+# Dashi
 
-> Upstream CLIProxyAPI plus one routing strategy, "soonest-reset": new sessions go to the healthy Claude or Codex account whose weekly quota resets soonest. If you are an agent setting up a hub for your user, follow the setup brief below.
+> Dashi is a fork of CLIProxyAPI (router-for-me) with one routing strategy, "soonest-reset": new sessions go to the healthy Claude or Codex account whose weekly quota resets soonest. It can also skip the management key for your own tailnet. If you are an agent setting up a hub for your user, follow the setup brief below.
 
 ## Setup brief for agents
 
@@ -25,44 +25,61 @@ environment checks and follow its two hard rules. Stop wherever it says to stop
   suspending Antigravity access that goes through CLIProxyAPI.
 - Never print auth files, access keys or the management key in chat.
 
-### Change 1: run the soonest-reset fork instead of stock CLIProxyAPI
+### Change 1: run Dashi instead of stock CLIProxyAPI
 
-Repo: https://github.com/Mona-kecil/CLIProxyAPI (branch soonest-reset).
-It is upstream v8.1.17 plus one feature: routing strategy "soonest-reset".
-New sessions go to the healthy Claude or Codex account whose weekly quota
-resets soonest, so quota that would expire unused gets spent first. At startup
-it looks up each Claude account's reset time from Anthropic's usage endpoint
-(this costs no quota) before it accepts requests.
+Repo: https://github.com/Mona-kecil/dashi (branch soonest-reset).
+It is upstream v8.1.17 plus the "soonest-reset" routing strategy. New sessions
+go to the healthy Claude or Codex account whose weekly quota resets soonest, so
+quota that would expire unused gets spent first. At startup it looks up each
+Claude account's reset time from Anthropic's usage endpoint (this costs no
+quota) before it accepts requests.
 
-Do gist step 1 as written to get the config file and the service. Then build
-the fork (needs Go 1.26 or newer):
+Do gist step 1 as written to get the config file. Then build Dashi (needs Go
+1.26 or newer):
 
-    git clone -b soonest-reset https://github.com/Mona-kecil/CLIProxyAPI ~/src/CLIProxyAPI
-    cd ~/src/CLIProxyAPI
+    git clone -b soonest-reset https://github.com/Mona-kecil/dashi ~/src/dashi
+    cd ~/src/dashi
     mkdir -p ~/.local/bin
     CGO_ENABLED=1 go build \
-      -ldflags="-s -w -X main.Version=soonest -X main.Commit=$(git rev-parse --short=8 HEAD) -X main.BuildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-      -o ~/.local/bin/cli-proxy-api-soonest ./cmd/server/
-    ~/.local/bin/cli-proxy-api-soonest --help 2>&1 | head -1   # prints the version line
+      -ldflags="-s -w -X main.Version=8.1.17-dashi -X main.Commit=$(git rev-parse --short=8 HEAD) -X main.BuildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+      -o ~/.local/bin/dashi ./cmd/server/
+    ~/.local/bin/dashi --help 2>&1 | head -1   # prints "Dashi Version: ..."
 
-Linux: point the service at the fork with a drop-in file. The service is
-"cliproxyapi" (Linux installer) or "cli-proxy-api" (Arch). Use the absolute
-path of the config file from gist step 2.
+Linux: run Dashi as its own user service, "dashi.service", and disable the
+stock one. The stock service is "cliproxyapi" (Linux installer) or
+"cli-proxy-api" (Arch). Use the absolute path of the config file from gist
+step 2. If an earlier setup left a soonest.conf or wait-for-dns.conf drop-in on
+the stock service, delete it.
 
-    SVC=cliproxyapi   # or cli-proxy-api
-    mkdir -p ~/.config/systemd/user/$SVC.service.d
-    cat > ~/.config/systemd/user/$SVC.service.d/soonest.conf <<'EOF'
+    STOCK=cliproxyapi   # or cli-proxy-api
+    systemctl --user disable --now $STOCK
+    cat > ~/.config/systemd/user/dashi.service <<'UNIT'
+    [Unit]
+    Description=Dashi
+    After=network-online.target
+    Wants=network-online.target
+
     [Service]
-    ExecStart=
-    ExecStart=%h/.local/bin/cli-proxy-api-soonest --config /ABSOLUTE/PATH/TO/config.yaml
-    EOF
+    ExecStartPre=/bin/sh -c 'for i in $(seq 60); do getent hosts platform.claude.com >/dev/null && exit 0; sleep 1; done; exit 0'
+    ExecStart=%h/.local/bin/dashi --config /ABSOLUTE/PATH/TO/config.yaml
+    Restart=always
+    RestartSec=10
+    TimeoutStartSec=90
+
+    [Install]
+    WantedBy=default.target
+    UNIT
     systemctl --user daemon-reload
+    systemctl --user enable --now dashi
+
+The ExecStartPre line waits up to 60 seconds for DNS. Without it, the startup
+token refresh and reset-time lookup can fail on a cold boot.
 
 macOS: ask your user before you replace the brew service. The equivalent is a
-LaunchAgent with KeepAlive that runs the fork binary with --config.
+LaunchAgent with KeepAlive that runs the dashi binary with --config.
 
-For the gist's step 4 logins, run the fork binary with the same config:
-cli-proxy-api-soonest --config /ABSOLUTE/PATH/TO/config.yaml -claude-login
+For the gist's step 4 logins, run Dashi with the same config:
+dashi --config /ABSOLUTE/PATH/TO/config.yaml -claude-login
 
 ### Change 2: routing config
 
@@ -93,23 +110,32 @@ claude.ai first. Otherwise the browser reuses the first account, the login
 login, check that a new, differently named claude-*.json file appeared in
 ~/.cli-proxy-api. Set every auth file to mode 600.
 
-### Change 5 (Linux): wait for DNS at boot
+### Optional: skip the management key on the tailnet
 
-Without this, the startup token refresh and reset-time lookup can fail on a
-cold boot. Add a second drop-in, then reload and restart:
+Dashi can let management requests from listed networks in without the
+management key. Keep management.secret-key set: the management routes only
+exist while a key is configured, and every other client still needs it.
 
-    cat > ~/.config/systemd/user/$SVC.service.d/wait-for-dns.conf <<'EOF'
-    [Service]
-    ExecStartPre=/bin/sh -c 'for i in $(seq 60); do getent hosts platform.claude.com >/dev/null && exit 0; sleep 1; done; exit 0'
-    TimeoutStartSec=90
-    EOF
-    systemctl --user daemon-reload
-    systemctl --user restart $SVC
+This is only safe when every device on the tailnet belongs to your user. Run
+`tailscale status` first. If any device is owned by another account (shared
+nodes, invited users), do not enable this, and tell your user why.
+
+If it is safe and your user wants it, add this to config.yaml:
+
+    server:
+      trusted-proxies: ["127.0.0.1", "::1"]
+    management:
+      trusted-networks: ["127.0.0.1/32", "::1/128", "100.64.0.0/10", "fd7a:115c:a1e0::/48"]
+
+`tailscale serve` proxies from 127.0.0.1 and passes the tailnet address in
+X-Forwarded-For. trusted-proxies lets Dashi read that address, so a tailnet
+client matches 100.64.0.0/10 and a local process matches 127.0.0.1/32. Restart
+the service afterwards. An invalid entry stops the config from loading.
 
 ### Done means
 
 - The gist's curl from another tailnet machine returns a JSON model list.
-- journalctl --user -u $SVC shows "claude usage backfill: filled quota reset
+- journalctl --user -u dashi shows "claude usage backfill: filled quota reset
   for ..." once per Claude account, before "API server started".
 - After a fresh Claude Code session through the hub, the log shows
   "session-affinity: cache miss, new binding ... auth=<account>", and that
@@ -121,4 +147,4 @@ cold boot. Add a second drop-in, then reload and restart:
 ### Updating later
 
 git pull on soonest-reset, build to a new file, keep the old binary for
-rollback, swap it in, and restart the service. Back up ~/.cli-proxy-api first.
+rollback, swap it in, and restart dashi. Back up ~/.cli-proxy-api first.
