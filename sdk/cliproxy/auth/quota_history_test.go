@@ -30,7 +30,7 @@ func TestParseClaudeQuotaSamples(t *testing.T) {
 		}
 		session, weekly := got[0], got[1]
 		if session.Window != QuotaWindowSession || session.UsedPercent != 18 || session.WindowSeconds != 18000 ||
-			!session.ResetsAt.Equal(time.Date(2026, 12, 6, 20, 0, 0, 939185000, time.UTC)) {
+			!session.ResetsAt.Equal(time.Date(2026, 12, 6, 20, 0, 0, 0, time.UTC)) {
 			t.Fatalf("session = %+v", session)
 		}
 		if weekly.Window != QuotaWindowWeekly || weekly.UsedPercent != 2.41 || weekly.WindowSeconds != 604800 ||

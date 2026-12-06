@@ -80,7 +80,7 @@ func parseClaudeQuotaSamples(body []byte, at time.Time, accountID string) ([]Quo
 		}
 		if w.usage.ResetsAt != nil {
 			if resetsAt, err := time.Parse(time.RFC3339, *w.usage.ResetsAt); err == nil {
-				sample.ResetsAt = resetsAt.UTC()
+				sample.ResetsAt = resetsAt.UTC().Truncate(time.Second)
 			}
 		}
 		samples = append(samples, sample)
