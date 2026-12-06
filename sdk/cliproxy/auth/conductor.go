@@ -275,6 +275,9 @@ type Manager struct {
 	// It is initialized in NewManager; never Load() before first Store().
 	runtimeConfig atomic.Value
 
+	// quotaHistory is the running quota history recorder, nil until started.
+	quotaHistory atomic.Pointer[QuotaHistoryRecorder]
+
 	// claudeUsageFetch overrides the usage endpoint lookup; tests inject it.
 	claudeUsageFetch func(ctx context.Context, auth *Auth) ([]byte, error)
 

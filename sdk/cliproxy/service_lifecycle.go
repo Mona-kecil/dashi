@@ -105,6 +105,7 @@ func (s *Service) Run(ctx context.Context) error {
 		s.coreManager.StartAutoRefresh(ctx, interval)
 		log.Infof("core auth auto-refresh started (interval=%s)", interval)
 		s.coreManager.StartClaudeUsageBackfill(ctx)
+		s.coreManager.StartQuotaHistory(ctx, coreauth.QuotaHistoryOptions{StorePath: coreauth.QuotaHistoryStorePath(cfg)})
 	}
 
 	if !homeEnabled {

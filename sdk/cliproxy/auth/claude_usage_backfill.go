@@ -84,6 +84,15 @@ func parseClaudeUsage(body []byte) (map[string]string, error) {
 // fetchClaudeUsage reads the usage endpoint, which costs no quota. It uses the
 // stored access token as is and leaves renewal to the auto-refresh loop.
 func (m *Manager) fetchClaudeUsage(ctx context.Context, auth *Auth) ([]byte, error) {
+	return m.fetchUsage(ctx, auth, claudeUsageURL, http.Header{
+		"Anthropic-Beta": {"oauth-2025-04-20"},
+	})
+}
+
+// fetchUsage GETs a provider usage endpoint with the auth's stored access
+// token, through the auth's proxy or the global one. A missing or expired
+// token returns errClaudeTokenNotReady before any request is made.
+func (m *Manager) fetchUsage(ctx context.Context, auth *Auth, url string, header http.Header) ([]byte, error) {
 	if !auth.HasValidAccessToken(time.Now()) {
 		return nil, errClaudeTokenNotReady
 	}
@@ -106,12 +115,16 @@ func (m *Manager) fetchClaudeUsage(ctx context.Context, auth *Auth) ([]byte, err
 			client.Transport = transport
 		}
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, claudeUsageURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
+	for name, values := range header {
+		for _, value := range values {
+			req.Header.Add(name, value)
+		}
+	}
 	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("anthropic-beta", "oauth-2025-04-20")
 	req.Header.Set("Accept", "application/json")
 	resp, err := client.Do(req)
 	if err != nil {
