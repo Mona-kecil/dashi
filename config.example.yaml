@@ -135,9 +135,14 @@ management:
   allow-remote: false
 
   # Management key. If a plaintext value is provided here, it will be hashed on startup.
-  # All management requests (even from localhost) require this key.
+  # All management requests (even from localhost) require this key, except from trusted-networks.
   # Leave empty to disable the Management API entirely (404 for /v0/management and /v8/management routes).
   secret-key: ""
+
+  # IPs or CIDRs whose management requests skip the management key, even when allow-remote is false.
+  # The client IP honors server.trusted-proxies. Only list networks where every host is yours.
+  # Empty (default) means every request needs the key.
+  # trusted-networks: ["127.0.0.1/32", "::1/128", "100.64.0.0/10", "fd7a:115c:a1e0::/48"]
 
   # Disable the bundled management control panel asset download and HTTP route when true.
   disable-control-panel: false

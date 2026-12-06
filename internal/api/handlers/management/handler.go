@@ -7,6 +7,7 @@ import (
 	"crypto/subtle"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -38,6 +39,7 @@ const attemptMaxIdleTime = 2 * time.Hour
 // Handler aggregates config reference, persistence path and helpers.
 type Handler struct {
 	cfg                     *config.Config
+	trustedNets             []netip.Prefix // parsed management.trusted-networks; guarded by mu
 	configFilePath          string
 	mu                      sync.Mutex
 	authStatusMu            sync.Mutex
@@ -78,7 +80,6 @@ func NewHandler(cfg *config.Config, configFilePath string, manager *coreauth.Man
 	envSecret = strings.TrimSpace(envSecret)
 
 	h := &Handler{
-		cfg:                 cfg.CloneForRuntime(),
 		configFilePath:      configFilePath,
 		failedAttempts:      make(map[string]*attemptInfo),
 		authManager:         manager,
@@ -86,6 +87,7 @@ func NewHandler(cfg *config.Config, configFilePath string, manager *coreauth.Man
 		allowRemoteOverride: envSecret != "",
 		envSecret:           envSecret,
 	}
+	h.replaceConfigLocked(cfg.CloneForRuntime())
 	h.startAttemptCleanup()
 	return h
 }
@@ -143,7 +145,7 @@ func (h *Handler) SetConfig(cfg *config.Config) {
 	if h.cfg != nil {
 		prevSecretHash = h.cfg.RemoteManagement.SecretKey
 	}
-	h.cfg = cloned
+	h.replaceConfigLocked(cloned)
 	nextSecretHash := ""
 	if cloned != nil {
 		nextSecretHash = cloned.RemoteManagement.SecretKey
@@ -151,6 +153,22 @@ func (h *Handler) SetConfig(cfg *config.Config) {
 	if prevSecretHash != nextSecretHash {
 		h.authCache.invalidate()
 	}
+}
+
+// replaceConfigLocked publishes cfg and parses its trusted networks once.
+// An unparsable list grants nothing. Callers must hold h.mu, except in NewHandler.
+func (h *Handler) replaceConfigLocked(cfg *config.Config) {
+	h.cfg = cfg
+	h.trustedNets = nil
+	if cfg == nil {
+		return
+	}
+	prefixes, errParse := config.ParseTrustedNetworks(cfg.RemoteManagement.TrustedNetworks)
+	if errParse != nil {
+		log.WithError(errParse).Error("management: ignoring management.trusted-networks")
+		return
+	}
+	h.trustedNets = prefixes
 }
 
 // configSnapshot returns an independent copy of h.cfg under h.mu, for code that runs outside the request holding it.
@@ -346,8 +364,9 @@ func (h *Handler) SetPostAuthPersistHook(hook coreauth.PostAuthHook) {
 }
 
 // Middleware enforces access control for management endpoints.
-// All requests (local and remote) require a valid management key.
-// Additionally, remote access requires allow-remote-management=true.
+// Requests from management.trusted-networks skip the key. All other requests
+// (local and remote) require a valid management key, and remote access also
+// requires allow-remote-management=true.
 func (h *Handler) Middleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Header("X-CPA-VERSION", buildinfo.Version)
@@ -391,6 +410,7 @@ type managementAuthConfig struct {
 	allowRemote bool
 	secretHash  string
 	serverID    string
+	trustedNets []netip.Prefix
 }
 
 func (h *Handler) managementAuthSnapshot() managementAuthConfig {
@@ -406,7 +426,27 @@ func (h *Handler) managementAuthSnapshot() managementAuthConfig {
 		allowRemote: h.cfg.RemoteManagement.AllowRemote,
 		secretHash:  h.cfg.RemoteManagement.SecretKey,
 		serverID:    h.cfg.ServerID,
+		trustedNets: h.trustedNets,
 	}
+}
+
+// TrustsClient reports whether clientIP is inside management.trusted-networks.
+func (h *Handler) TrustsClient(clientIP string) bool {
+	return h != nil && ipInPrefixes(clientIP, h.managementAuthSnapshot().trustedNets)
+}
+
+func ipInPrefixes(ip string, prefixes []netip.Prefix) bool {
+	addr, errParse := netip.ParseAddr(ip)
+	if errParse != nil {
+		return false
+	}
+	addr = addr.Unmap().WithZone("")
+	for _, prefix := range prefixes {
+		if prefix.Contains(addr) {
+			return true
+		}
+	}
+	return false
 }
 
 // AuthenticateManagementKey verifies the provided management key for the given client.
@@ -421,6 +461,9 @@ func (h *Handler) authenticateManagementKey(cfg managementAuthConfig, clientIP s
 
 	if h == nil {
 		return false, http.StatusForbidden, "remote management disabled"
+	}
+	if ipInPrefixes(clientIP, cfg.trustedNets) {
+		return true, 0, ""
 	}
 	allowRemote := cfg.allowRemote || h.allowRemoteOverride
 	secretHash := cfg.secretHash

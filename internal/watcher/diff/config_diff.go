@@ -585,6 +585,9 @@ func BuildConfigChangeDetails(oldCfg, newCfg *config.Config) []string {
 	if oldBaseURL != newBaseURL {
 		changes = append(changes, fmt.Sprintf("remote-management.base-url: %s -> %s", formatURL(oldBaseURL), formatURL(newBaseURL)))
 	}
+	if !reflect.DeepEqual(oldCfg.RemoteManagement.TrustedNetworks, newCfg.RemoteManagement.TrustedNetworks) {
+		changes = append(changes, fmt.Sprintf("remote-management.trusted-networks: %v -> %v", oldCfg.RemoteManagement.TrustedNetworks, newCfg.RemoteManagement.TrustedNetworks))
+	}
 	if oldCfg.RemoteManagement.SecretKey != newCfg.RemoteManagement.SecretKey {
 		switch {
 		case oldCfg.RemoteManagement.SecretKey == "" && newCfg.RemoteManagement.SecretKey != "":

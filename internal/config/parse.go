@@ -96,6 +96,10 @@ func validateStartupConfig(data []byte, optional bool) (*startupConfig, error) {
 		return nil, errValidate
 	}
 
+	if _, errValidate := ParseTrustedNetworks(cfg.RemoteManagement.TrustedNetworks); errValidate != nil {
+		return nil, errValidate
+	}
+
 	cfg.CredentialConcurrency = cfg.CredentialConcurrency.WithDefaults()
 	if errValidate := cfg.CredentialInFlight.Validate(); errValidate != nil {
 		return nil, errValidate

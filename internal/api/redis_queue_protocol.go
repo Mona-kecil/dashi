@@ -97,6 +97,11 @@ func (s *Server) handleRedisConnection(conn net.Conn, reader *bufio.Reader) {
 
 		cmd := strings.ToUpper(strings.TrimSpace(args[0]))
 
+		if !authed && s.mgmt != nil && s.mgmt.TrustsClient(clientIP) {
+			authed = true
+			_ = conn.SetReadDeadline(time.Time{})
+		}
+
 		if cmd != "AUTH" && !authed {
 			if s.mgmt != nil {
 				_, statusCode, errMsg := s.mgmt.AuthenticateManagementKey(clientIP, localClient, "")

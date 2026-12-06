@@ -381,6 +381,16 @@ func TestBuildConfigChangeDetails_SecretsAndCounts(t *testing.T) {
 	expectContains(t, details, "remote-management.secret-key: created")
 }
 
+func TestBuildConfigChangeDetails_TrustedNetworks(t *testing.T) {
+	oldCfg := &config.Config{}
+	newCfg := &config.Config{RemoteManagement: config.RemoteManagement{TrustedNetworks: []string{"100.64.0.0/10"}}}
+
+	expectContains(t, BuildConfigChangeDetails(oldCfg, newCfg), "remote-management.trusted-networks: [] -> [100.64.0.0/10]")
+	if details := BuildConfigChangeDetails(newCfg, newCfg); len(details) != 0 {
+		t.Fatalf("unchanged trusted-networks reported %v", details)
+	}
+}
+
 func TestBuildConfigChangeDetails_RedactsEndpointURLs(t *testing.T) {
 	oldCfg := &config.Config{
 		GeminiKey: []config.GeminiKey{{BaseURL: "https://old-user:old-pass@old.example/v1?token=old-token"}},
