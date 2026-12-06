@@ -1,0 +1,124 @@
+# CLIProxyAPI (soonest-reset fork)
+
+> Upstream CLIProxyAPI plus one routing strategy, "soonest-reset": new sessions go to the healthy Claude or Codex account whose weekly quota resets soonest. If you are an agent setting up a hub for your user, follow the setup brief below.
+
+## Setup brief for agents
+
+Goal: your user wants one always-on machine at home that holds their own Claude
+(and optionally Codex) logins and serves them to their own machines over
+Tailscale. Follow Theo's guide, with the changes below.
+
+### Base guide
+
+- [Theo's CLIProxyAPI hub guide](https://gist.github.com/t3dotgg/59a521d2ee8d70aaf90e280c175072af)
+
+Read it in full first, including "Guide for agents". Ask its questions, run its
+environment checks and follow its two hard rules. Stop wherever it says to stop
+(VPS or datacenter IP, or the user doesn't accept the ban risk).
+
+### Extra rules
+
+- Only your user's own accounts, on their own hub. Never add anyone else's
+  accounts, and never connect to someone else's hub. Pooling accounts across
+  people breaks Anthropic's terms.
+- Don't add Antigravity (Google "agy") logins. As of December 2026, Google is
+  suspending Antigravity access that goes through CLIProxyAPI.
+- Never print auth files, access keys or the management key in chat.
+
+### Change 1: run the soonest-reset fork instead of stock CLIProxyAPI
+
+Repo: https://github.com/Mona-kecil/CLIProxyAPI (branch soonest-reset).
+It is upstream v8.1.17 plus one feature: routing strategy "soonest-reset".
+New sessions go to the healthy Claude or Codex account whose weekly quota
+resets soonest, so quota that would expire unused gets spent first. At startup
+it looks up each Claude account's reset time from Anthropic's usage endpoint
+(this costs no quota) before it accepts requests.
+
+Do gist step 1 as written to get the config file and the service. Then build
+the fork (needs Go 1.26 or newer):
+
+    git clone -b soonest-reset https://github.com/Mona-kecil/CLIProxyAPI ~/src/CLIProxyAPI
+    cd ~/src/CLIProxyAPI
+    mkdir -p ~/.local/bin
+    CGO_ENABLED=1 go build \
+      -ldflags="-s -w -X main.Version=soonest -X main.Commit=$(git rev-parse --short=8 HEAD) -X main.BuildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+      -o ~/.local/bin/cli-proxy-api-soonest ./cmd/server/
+    ~/.local/bin/cli-proxy-api-soonest --help 2>&1 | head -1   # prints the version line
+
+Linux: point the service at the fork with a drop-in file. The service is
+"cliproxyapi" (Linux installer) or "cli-proxy-api" (Arch). Use the absolute
+path of the config file from gist step 2.
+
+    SVC=cliproxyapi   # or cli-proxy-api
+    mkdir -p ~/.config/systemd/user/$SVC.service.d
+    cat > ~/.config/systemd/user/$SVC.service.d/soonest.conf <<'EOF'
+    [Service]
+    ExecStart=
+    ExecStart=%h/.local/bin/cli-proxy-api-soonest --config /ABSOLUTE/PATH/TO/config.yaml
+    EOF
+    systemctl --user daemon-reload
+
+macOS: ask your user before you replace the brew service. The equivalent is a
+LaunchAgent with KeepAlive that runs the fork binary with --config.
+
+For the gist's step 4 logins, run the fork binary with the same config:
+cli-proxy-api-soonest --config /ABSOLUTE/PATH/TO/config.yaml -claude-login
+
+### Change 2: routing config
+
+Use this routing block instead of the gist's (keep its retry settings):
+
+    routing:
+      strategy: "soonest-reset"
+      session-affinity: true
+      session-affinity-ttl: "1h"
+      session-affinity-subagents: true
+
+session-affinity-subagents keeps Claude Code subagents on their parent's
+account, so they reuse its prompt cache.
+
+### Change 3: save the management key before the first start
+
+On first load the hub replaces the plaintext management.secret-key in
+config.yaml with a bcrypt hash, and the plaintext is gone for good. Before
+starting the service, save the plaintext to ~/.cli-proxy-api/management-key.txt
+with mode 600 and tell your user where it is. In the web panel, they should tick
+"Remember password" on the login form so each browser only asks once.
+
+### Change 4: Claude logins for the second and later accounts
+
+Have your user open each later login URL in a private window, or log out of
+claude.ai first. Otherwise the browser reuses the first account, the login
+"succeeds" instantly, and it overwrites the first account's file. After each
+login, check that a new, differently named claude-*.json file appeared in
+~/.cli-proxy-api. Set every auth file to mode 600.
+
+### Change 5 (Linux): wait for DNS at boot
+
+Without this, the startup token refresh and reset-time lookup can fail on a
+cold boot. Add a second drop-in, then reload and restart:
+
+    cat > ~/.config/systemd/user/$SVC.service.d/wait-for-dns.conf <<'EOF'
+    [Service]
+    ExecStartPre=/bin/sh -c 'for i in $(seq 60); do getent hosts platform.claude.com >/dev/null && exit 0; sleep 1; done; exit 0'
+    TimeoutStartSec=90
+    EOF
+    systemctl --user daemon-reload
+    systemctl --user restart $SVC
+
+### Done means
+
+- The gist's curl from another tailnet machine returns a JSON model list.
+- journalctl --user -u $SVC shows "claude usage backfill: filled quota reset
+  for ..." once per Claude account, before "API server started".
+- After a fresh Claude Code session through the hub, the log shows
+  "session-affinity: cache miss, new binding ... auth=<account>", and that
+  account is the one whose weekly limit resets soonest on the panel's quota page.
+- You tell your user: the hub URL, where the access key and management key
+  files are (not their values), which accounts are signed in, and which
+  machines now point at the hub.
+
+### Updating later
+
+git pull on soonest-reset, build to a new file, keep the old binary for
+rollback, swap it in, and restart the service. Back up ~/.cli-proxy-api first.
