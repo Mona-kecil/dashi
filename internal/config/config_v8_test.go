@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	log "github.com/sirupsen/logrus"
 	logtest "github.com/sirupsen/logrus/hooks/test"
@@ -1041,5 +1042,61 @@ func TestV8RoutingSessionAffinityRebindOnModelsRoundTrip(t *testing.T) {
 	want := []string{"claude-fable-5-2", "claude-sonnet-5-5"}
 	if !reflect.DeepEqual(cfg.Routing.SessionAffinityRebindOnModels, want) {
 		t.Fatalf("SessionAffinityRebindOnModels = %#v, want %#v", cfg.Routing.SessionAffinityRebindOnModels, want)
+	}
+}
+
+func TestV8QuotaHistoryRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	raw := "config-version: 8\nobservability:\n  quota-history:\n    enabled: false\n    interval: \"5m\"\n    retention: \"48h\"\n"
+	if err := os.WriteFile(path, []byte(raw), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	qh := cfg.QuotaHistory
+	if qh.IsEnabled() || qh.EffectiveInterval() != 5*time.Minute || qh.EffectiveRetention() != 48*time.Hour {
+		t.Fatalf("quota-history not loaded: %+v", qh)
+	}
+	if err = SaveConfigPreserveComments(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = ValidateV8Config(saved); err != nil {
+		t.Fatalf("saved config is not v8: %v\n%s", err, saved)
+	}
+	reloaded, err := LoadConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.QuotaHistory.IsEnabled() || reloaded.QuotaHistory.Interval != "5m" || reloaded.QuotaHistory.Retention != "48h" {
+		t.Fatalf("quota-history lost on save: %+v\n%s", reloaded.QuotaHistory, saved)
+	}
+	if !strings.Contains(string(saved), "quota-history:") || strings.Contains(string(saved), "\nquota-history:") {
+		t.Fatalf("quota-history not saved under observability:\n%s", saved)
+	}
+}
+
+func TestQuotaHistoryDefaultsAndValidation(t *testing.T) {
+	cfg, err := ParseConfigBytes([]byte("config-version: 8\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	qh := cfg.QuotaHistory
+	if !qh.IsEnabled() || qh.EffectiveInterval() != 10*time.Minute || qh.EffectiveRetention() != 336*time.Hour {
+		t.Fatalf("unexpected defaults: %+v", qh)
+	}
+	for _, raw := range []string{
+		"observability: {quota-history: {interval: \"10s\"}}",
+		"observability: {quota-history: {interval: \"bogus\"}}",
+		"observability: {quota-history: {interval: \"1h\", retention: \"30m\"}}",
+	} {
+		if _, err = ParseConfigBytes([]byte("config-version: 8\n" + raw)); err == nil {
+			t.Fatalf("accepted invalid %s", raw)
+		}
 	}
 }

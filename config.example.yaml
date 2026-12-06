@@ -1468,6 +1468,13 @@ observability:
     # Default: 60. Max: 3600.
     redis-usage-queue-retention-seconds: 60
 
+  # Record every Claude and Codex account's quota on a schedule and serve the history at
+  # GET /v8/management/quota/history. Samples are kept in kv.db and pruned past retention.
+  quota-history:
+    enabled: true
+    interval: "10m"   # minimum 1m
+    retention: "336h"
+
   # Enable pprof HTTP debug server (host:port). Keep it bound to localhost for safety.
   pprof:
     enable: false

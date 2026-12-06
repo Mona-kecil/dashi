@@ -142,6 +142,12 @@ func validateStartupConfig(data []byte, optional bool) (*startupConfig, error) {
 
 	cfg.KVStore.Path = strings.TrimSpace(cfg.KVStore.Path)
 
+	cfg.QuotaHistory.Interval = strings.TrimSpace(cfg.QuotaHistory.Interval)
+	cfg.QuotaHistory.Retention = strings.TrimSpace(cfg.QuotaHistory.Retention)
+	if errQuotaHistory := cfg.QuotaHistory.Validate(); errQuotaHistory != nil {
+		return nil, errQuotaHistory
+	}
+
 	if cfg.LogsMaxTotalSizeMB < 0 {
 		cfg.LogsMaxTotalSizeMB = 0
 	}

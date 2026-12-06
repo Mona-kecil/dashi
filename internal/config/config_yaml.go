@@ -443,6 +443,9 @@ func isPreservedPointerBoolPath(path []string) bool {
 	switch path[len(path)-1] {
 	case "cache-user-id", "disable-cooling", "oauth-include-create-api-key":
 		return true
+	case "enabled":
+		// Only quota-history.enabled is pointer-backed: it defaults to true, so false must survive.
+		return len(path) == 2 && path[0] == "quota-history"
 	case "openapi":
 		switch len(path) {
 		case 2:

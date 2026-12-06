@@ -73,6 +73,9 @@ type Config struct {
 	// Pprof config controls the optional pprof HTTP debug server.
 	Pprof PprofConfig `yaml:"pprof" json:"pprof"`
 
+	// QuotaHistory configures the recorder that samples every account's quota on a schedule.
+	QuotaHistory QuotaHistoryConfig `yaml:"quota-history" json:"quota-history"`
+
 	// Discovery configures local network mDNS / DNS-SD service advertising.
 	Discovery DiscoveryConfig `yaml:"discovery" json:"discovery"`
 
