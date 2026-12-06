@@ -1,6 +1,6 @@
 # Dashi
 
-> Dashi is a fork of CLIProxyAPI (router-for-me) with one routing strategy, "soonest-reset": new sessions go to the healthy Claude or Codex account whose weekly quota resets soonest. It can also skip the management key for your own tailnet. If you are an agent setting up a hub for your user, follow the setup brief below.
+> Dashi is a fork of CLIProxyAPI (router-for-me) with one routing strategy, "soonest-reset": new sessions go to the healthy Claude or Codex account whose weekly quota resets soonest. Its panel is a single quota page showing each account's 5-hour and weekly quota. It can also skip the management key for your own tailnet. If you are an agent setting up a hub for your user, follow the setup brief below.
 
 ## Setup brief for agents
 
@@ -110,6 +110,34 @@ claude.ai first. Otherwise the browser reuses the first account, the login
 login, check that a new, differently named claude-*.json file appeared in
 ~/.cli-proxy-api. Set every auth file to mode 600.
 
+### Change 5: the Dashi quota page
+
+Dashi's web panel (https://github.com/Mona-kecil/dashi-panel) opens straight to
+a quota page: one row per signed-in account, with its 5-hour and weekly quota
+as "% left" and when each resets. Once an account has 24 hours of history, a
+"Runs out ..." warning appears under its weekly bar if it is on pace to run dry
+before it resets. Every other panel page is hidden but still reachable by URL,
+for example /management.html#/config or #/auth-files.
+
+The hub records the history itself: every 10 minutes it reads each Claude and
+Codex account's quota from the providers' usage endpoints (this costs no quota)
+and keeps 14 days in quota-history.db, next to kv.db. It is on by default; the
+settings, if your user wants to change them, are:
+
+    observability:
+      quota-history:
+        enabled: true
+        interval: "10m"
+        retention: "336h"
+
+Make sure Dashi serves its own panel, not upstream's:
+- In config.yaml, set management.panel-github-repository to
+  "https://github.com/Mona-kecil/dashi-panel", or delete the line (Dashi
+  defaults to it). Configs copied from upstream's example name upstream's panel.
+- If a stock install already downloaded a panel, delete static/management.html
+  next to config.yaml. Dashi downloads its own on the next page load, without a
+  restart.
+
 ### Optional: skip the management key on the tailnet
 
 Dashi can let management requests from listed networks in without the
@@ -140,6 +168,10 @@ the service afterwards. An invalid entry stops the config from loading.
 - After a fresh Claude Code session through the hub, the log shows
   "session-affinity: cache miss, new binding ... auth=<account>", and that
   account is the one whose weekly limit resets soonest on the panel's quota page.
+- `curl -s http://127.0.0.1:8317/v8/management/quota/history -H "Authorization: Bearer <management key>"`
+  lists every account and, within a minute of startup, one sample per account
+  and limit. Opening https://<box>.<tailnet>.ts.net:8317/management.html shows
+  one row per account, titled "Dashi".
 - You tell your user: the hub URL, where the access key and management key
   files are (not their values), which accounts are signed in, and which
   machines now point at the hub.
