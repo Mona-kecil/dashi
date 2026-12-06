@@ -84,9 +84,18 @@ func parseClaudeUsage(body []byte) (map[string]string, error) {
 // fetchClaudeUsage reads the usage endpoint, which costs no quota. It uses the
 // stored access token as is and leaves renewal to the auto-refresh loop.
 func (m *Manager) fetchClaudeUsage(ctx context.Context, auth *Auth) ([]byte, error) {
-	return m.fetchUsage(ctx, auth, claudeUsageURL, http.Header{
+	return m.fetchUsage(ctx, auth, claudeUsageURL, claudeUsageHeader())
+}
+
+// claudeUsageUserAgent matches the hub's default Claude Code fingerprint, so
+// usage checks look like the same client as the account's real traffic.
+const claudeUsageUserAgent = "claude-cli/2.1.321 (external, cli)"
+
+func claudeUsageHeader() http.Header {
+	return http.Header{
 		"Anthropic-Beta": {"oauth-2025-04-20"},
-	})
+		"User-Agent":     {claudeUsageUserAgent},
+	}
 }
 
 // fetchUsage GETs a provider usage endpoint with the auth's stored access

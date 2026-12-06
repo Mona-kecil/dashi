@@ -291,9 +291,7 @@ func (r *QuotaHistoryRecorder) sampleAccount(ctx context.Context, candidate *Aut
 	fetchCtx, cancel := context.WithTimeout(ctx, claudeUsageFetchTimeout)
 	defer cancel()
 	if provider == quotaHistoryProviderClaude {
-		body, err := r.manager.fetchUsage(fetchCtx, candidate, r.claudeURL, http.Header{
-			"Anthropic-Beta": {"oauth-2025-04-20"},
-		})
+		body, err := r.manager.fetchUsage(fetchCtx, candidate, r.claudeURL, claudeUsageHeader())
 		if err != nil {
 			return nil, err
 		}

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -262,7 +263,8 @@ func TestQuotaHistoryPassRecordsEveryAccountDespiteOneFailing(t *testing.T) {
 	if header.Get("Authorization") != "Bearer token-codex-a" || header.Get("Chatgpt-Account-Id") != "chatgpt-codex-a" {
 		t.Fatalf("codex request headers = %v", header)
 	}
-	if claude.lastHeader().Get("Anthropic-Beta") != "oauth-2025-04-20" {
+	if claude.lastHeader().Get("Anthropic-Beta") != "oauth-2025-04-20" ||
+		!strings.HasPrefix(claude.lastHeader().Get("User-Agent"), "claude-cli/") {
 		t.Fatalf("claude request headers = %v", claude.lastHeader())
 	}
 
